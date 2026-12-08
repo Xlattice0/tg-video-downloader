@@ -110,8 +110,8 @@ python -m venv .venv
 本项目由人类开发者与 AI 工程智能体协同共创完成：
 
 - **[@Xlattice0](https://github.com/Xlattice0)** — 项目发起人、核心需求设计、真机测试验收与项目维护者
-- **Antigravity (Google DeepMind)** — v2.0.0 全面架构重构、PySide6 Fluent 旗舰界面与 120Hz 交互工程、512KB 分片断点续传引擎、本地云更新系统、标准图标重构及自动化测试编写
-- **Claude (Anthropic)** — 技术方案研讨、代码质量审查与细节协作打磨
+- **Antigravity · [Google Gemini](https://github.com/apps/gemini-code-assist)** — v2.0.0 全面架构重构、PySide6 Fluent 旗舰界面与 120Hz 交互工程、512KB 分片断点续传引擎、本地云更新系统、标准图标重构及自动化测试编写
+- **[@claude](https://github.com/claude) (Anthropic)** — 技术方案研讨、代码质量审查与细节协作打磨
 
 ---
 
