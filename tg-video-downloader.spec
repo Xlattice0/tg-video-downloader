@@ -1,67 +1,77 @@
-# TG视频下载 1.3.15
 # -*- mode: python ; coding: utf-8 -*-
-# 本地：双击 build_windows.bat；CI：python -m PyInstaller --noconfirm tg-video-downloader.spec
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
-from PyInstaller.utils.hooks import collect_all
+ROOT = Path(SPECPATH)
 
-datas, binaries, hiddenimports = [], [], []
-for pkg in ("telethon", "cryptg", "python_socks", "sv_ttk", "PIL", "pystray"):
-    d, b, h = collect_all(pkg)
-    datas += d
-    binaries += b
-    hiddenimports += h
-hiddenimports += [
-    "socks",
-    "sockshandler",
-    "python_socks",
-    "python_socks.async_",
-    "python_socks.sync",
-    "sv_ttk",
-    "PIL",
-    "PIL.Image",
-    "PIL.ImageTk",
-    "PIL.ImageDraw",
-    "PIL.ImageOps",
-    "pystray",
-    "pystray._win32",
+EXCLUDES = [
+    "tkinter",
+    "unittest",
+    "pytest",
+    "PySide6.QtWebEngine",
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtQml",
+    "PySide6.QtQuick",
+    "PySide6.QtQuickWidgets",
+    "PySide6.Qt3DCore",
+    "PySide6.Qt3DRender",
+    "PySide6.QtPdf",
+    "PySide6.QtPdfWidgets",
+    "PySide6.QtCharts",
+    "PySide6.QtDataVisualization",
+    "PySide6.QtMultimedia",
+    "PySide6.QtMultimediaWidgets",
+    "PySide6.QtDesigner",
 ]
 
-# 运行时窗口图标（frozen 时位于 sys._MEIPASS）
-SPEC_DIR = Path(SPECPATH)
-for name in ("app-icon.ico", "app-icon-256.png", "app-icon-64.png"):
-    src = SPEC_DIR / name
-    if src.is_file():
-        datas += [(str(src), ".")]
-
-ICON = str(SPEC_DIR / "app-icon.ico")
-
 a = Analysis(
-    ["app.py"],
-    pathex=[],
-    binaries=binaries,
-    datas=datas,
-    hiddenimports=hiddenimports,
+    [str(ROOT / "run.py")],
+    pathex=[str(ROOT / "src")],
+    binaries=[],
+    datas=[
+        (str(ROOT / "app-icon-v2.ico"), "."),
+        (str(ROOT / "app-icon.ico"), "."),
+        (str(ROOT / "app-icon-256.png"), "."),
+        (str(ROOT / "app-icon-64.png"), "."),
+        *collect_data_files("qfluentwidgets"),
+    ],
+    hiddenimports=[
+        "cryptg",
+        "python_socks.sync",
+        "python_socks.async_.asyncio",
+        "segno",
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=EXCLUDES,
     noarchive=False,
 )
+
 pyz = PYZ(a.pure)
+
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="TGVideoDownloader",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
-    icon=ICON,
+    icon=str(ROOT / "app-icon-v2.ico"),
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="TGVideoDownloader",
 )

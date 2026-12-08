@@ -1,8 +1,10 @@
 #define MyAppName "TG视频下载"
 #define MyAppNameEn "TGVideoDownloader"
-#define MyAppVersion "1.3.15"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.0.0"
+#endif
 #define MyAppPublisher "Xlattice0"
-#define MyAppUserModelID "Xlattice0.TGVideoDownloader"
+#define MyAppUserModelID "Xlattice0.TGVideoDownloader.v2"
 #define MyAppURL "https://github.com/Xlattice0/tg-video-downloader"
 #define MyAppExeName "TGVideoDownloader.exe"
 
@@ -16,6 +18,8 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppNameEn}
+DisableDirPage=no
+AlwaysShowDirOnReadyPage=yes
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
 OutputDir=..\dist
@@ -23,11 +27,11 @@ OutputBaseFilename=TGVideoDownloader-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=app-icon.ico
+SetupIconFile=app-icon-v2.ico
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\app-icon.ico
+UninstallDisplayIcon={app}\app-icon-v2.ico
 UninstallDisplayName={#MyAppName}
 VersionInfoVersion={#MyAppVersion}
 VersionInfoProductName={#MyAppName}
@@ -46,51 +50,36 @@ Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加选项："
 
 [Files]
-Source: "..\dist\TGVideoDownloader.exe"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: PrepareExeReplace
+Source: "..\dist\TGVideoDownloader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\app-icon-v2.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\app-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
-; 清理 1.3.1 及更早版本在开始菜单里创建的同名文件夹，避免和快捷方式重复显示
 Type: filesandordirs; Name: "{autoprograms}\{#MyAppName}"
 Type: files; Name: "{app}\{#MyAppExeName}.old"
 Type: files; Name: "{app}\{#MyAppExeName}.*.old"
-; 清掉旧版按当前用户安装时留下的快捷方式（可能仍指向已删除的 D:\App\...，任务栏会变成空白页）
 Type: files; Name: "{userprograms}\{#MyAppName}.lnk"
 Type: files; Name: "{userdesktop}\{#MyAppName}.lnk"
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app-icon.ico"; AppUserModelID: "{#MyAppUserModelID}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app-icon.ico"; Tasks: desktopicon; AppUserModelID: "{#MyAppUserModelID}"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app-icon-v2.ico"; AppUserModelID: "{#MyAppUserModelID}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\app-icon-v2.ico"; Tasks: desktopicon; AppUserModelID: "{#MyAppUserModelID}"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait postinstall skipifnotsilent; Check: ShouldAutoLaunch
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\downloads"
+Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\.write_test"
-Type: files; Name: "{app}\{#MyAppExeName}.old"
-Type: files; Name: "{app}\{#MyAppExeName}.*.old"
 
 [Code]
-function CreateFileW(lpFileName: string; dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes: Cardinal; hTemplateFile: THandle): THandle;
-  external 'CreateFileW@kernel32.dll stdcall';
+procedure SHChangeNotify(wEventId: LongInt; uFlags: Cardinal; dwItem1, dwItem2: LongInt);
+  external 'SHChangeNotify@shell32.dll stdcall';
 
-function CloseHandle(hObject: THandle): BOOL;
-  external 'CloseHandle@kernel32.dll stdcall';
-
-function FileLocked(const FileName: string): Boolean;
-var
-  H: THandle;
+function ShouldAutoLaunch: Boolean;
 begin
-  Result := False;
-  if not FileExists(FileName) then
-    Exit;
-  { DELETE access + exclusive share; a running exe often still allows GENERIC_READ }
-  H := CreateFileW(FileName, $00010000, 0, 0, 3, $80, 0);
-  if H = THandle(-1) then
-    Result := True
-  else
-    CloseHandle(H);
+  Result := ExpandConstant('{param:LAUNCHAPP|0}') = '1';
 end;
 
 procedure TaskKillApp;
@@ -104,65 +93,18 @@ begin
   Exec(ExePath, '/F /IM {#MyAppExeName} /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
-function UniqueOldName(const Dest: string): string;
-var
-  I: Integer;
-begin
-  Result := Dest + '.old';
-  I := 2;
-  while FileExists(Result) do
-  begin
-    Result := Dest + '.' + IntToStr(I) + '.old';
-    Inc(I);
-  end;
-end;
-
-procedure PrepareExeReplace;
-var
-  Dest, Backup: string;
-  I: Integer;
-begin
-  Dest := ExpandConstant('{app}\{#MyAppExeName}');
-  if not FileExists(Dest) then
-    Exit;
-  TaskKillApp;
-  I := 0;
-  while (I < 8) and FileExists(Dest) and FileLocked(Dest) do
-  begin
-    Sleep(200);
-    TaskKillApp;
-    Inc(I);
-  end;
-  if not FileExists(Dest) then
-    Exit;
-  DeleteFile(Dest);
-  if not FileExists(Dest) then
-    Exit;
-  { 有些残留进程无法结束，但可以把正在使用的 exe 改名，新文件就能写进去 }
-  Backup := UniqueOldName(Dest);
-  if not RenameFile(Dest, Backup) then
-    RaiseException('无法替换已在使用的 TGVideoDownloader.exe。请注销或重启后再安装。');
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   NeedsRestart := False;
   TaskKillApp;
+  Sleep(300);
   Result := '';
 end;
 
 function InitializeUninstall(): Boolean;
-var
-  Dest: string;
 begin
   TaskKillApp;
-  Dest := ExpandConstant('{app}\{#MyAppExeName}');
-  if FileExists(Dest) then
-  begin
-    DeleteFile(Dest);
-    if FileExists(Dest) then
-      RenameFile(Dest, UniqueOldName(Dest));
-  end;
+  Sleep(300);
   Result := True;
 end;
 
@@ -174,6 +116,7 @@ begin
   begin
     DeleteFile(ExpandConstant('{userprograms}\{#MyAppName}.lnk'));
     DeleteFile(ExpandConstant('{userdesktop}\{#MyAppName}.lnk'));
+    SHChangeNotify($08000000, $0000, 0, 0);
     Exec(ExpandConstant('{sys}\ie4uinit.exe'), '-show', '', SW_HIDE, ewNoWait, ResultCode);
   end;
 end;

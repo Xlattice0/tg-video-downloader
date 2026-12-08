@@ -1,18 +1,17 @@
-﻿@echo off
-setlocal EnableExtensions
+@echo off
+chcp 65001 >nul
+setlocal
 cd /d "%~dp0"
 
-where py >nul 2>&1
-if not errorlevel 1 (
-    py -3 "%~dp0build_windows.py"
-    exit /b %ERRORLEVEL%
+if exist ".venv\Scripts\python.exe" (
+    .venv\Scripts\python.exe build_windows.py
+) else (
+    py -3 build_windows.py
 )
-
-where python >nul 2>&1
-if not errorlevel 1 (
-    python "%~dp0build_windows.py"
-    exit /b %ERRORLEVEL%
+if errorlevel 1 (
+    echo 打包失败。
+    pause
+    exit /b 1
 )
-
-echo [ERROR] Python 3.10+ not found. Install it and add it to PATH.
-exit /b 1
+echo 打包完成，产物位于 dist 目录。
+pause
