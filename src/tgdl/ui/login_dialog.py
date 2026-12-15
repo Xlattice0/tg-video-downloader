@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, 
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
+    ComboBox,
     FluentIcon as FIF,
     HyperlinkButton,
     IndeterminateProgressRing,
@@ -28,6 +29,7 @@ from qfluentwidgets import (
 )
 
 from tgdl.context import AppContext
+from tgdl.core.config import API_PRESETS
 from tgdl.core.errors import NeedPasswordError
 from tgdl.core.proxy import proxy_label
 from tgdl.core.tg_client import TelegramService
@@ -46,9 +48,9 @@ def qr_pixmap(url: str, size: int = 216) -> QPixmap:
 
 
 class _StepIndicator(QWidget):
-    """三步进度胶囊条：① API 凭据 → ② 扫码/验证 → ③ 两步密码。"""
+    """两步进度胶囊条：① 扫码 / 验证 → ② 两步密码（内置免填 API，随时可切换）。"""
 
-    STEPS = ("1. API 凭据", "2. 账号验证", "3. 两步密码")
+    STEPS = ("1. 扫码 / 验证", "2. 两步密码")
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -65,7 +67,8 @@ class _StepIndicator(QWidget):
         accent = QColor(themeColor())
         dark = isDarkTheme()
         w = self.width()
-        seg_w = (w - 16) / 3.0
+        n = max(1, len(self.STEPS))
+        seg_w = (w - (n - 1) * 8) / float(n)
         f = QFont(self.font())
         f.setPixelSize(12)
         f.setWeight(QFont.DemiBold)
@@ -134,6 +137,7 @@ class LoginDialog(MessageBoxBase):
         self.svc: Optional[TelegramService] = None
         self.phone = ""
         self._closed = False
+        self._conn_future = None
         self._qr_future = None
         self._qr_secs = 30
         self._qr_tick = QTimer(self)
@@ -150,10 +154,10 @@ class LoginDialog(MessageBoxBase):
 
         btxt = QVBoxLayout()
         btxt.setSpacing(1)
-        btxt.addWidget(StrongBodyLabel("连接你的 Telegram 账号"))
-        net_lbl = CaptionLabel(f"当前通道：{proxy_label(ctx.cfg.snapshot())} · 官方 MTProto 端到端直连")
-        net_lbl.setTextColor("#64748B", "#94A3B8")
-        btxt.addWidget(net_lbl)
+        btxt.addWidget(StrongBodyLabel("扫码连接你的 Telegram 账号"))
+        self.net_lbl = CaptionLabel("")
+        self.net_lbl.setTextColor("#64748B", "#94A3B8")
+        btxt.addWidget(self.net_lbl)
         brand_row.addLayout(btxt, 1)
         self.viewLayout.addLayout(brand_row)
 
@@ -173,12 +177,26 @@ class LoginDialog(MessageBoxBase):
         self._build_phone()
         self._build_code()
         self._build_password()
+        self._refresh_api_labels()
         self.qrUpdated.connect(self._set_qr)
 
         if ctx.cfg.has_api:
-            self._connect()
+            self._switch(self.p_conn, 0)
+            QTimer.singleShot(0, self._start_initial_connect)
         else:
             self._switch(self.p_api, 0)
+
+    def _start_initial_connect(self) -> None:
+        if not self._closed and self.ctx.cfg.has_api:
+            self._connect()
+
+    def _refresh_api_labels(self) -> None:
+        api = self.ctx.cfg.effective_api() if self.ctx.cfg.has_api else {"short": "未配置自定义 API"}
+        self.net_lbl.setText(
+            f"当前通道：{proxy_label(self.ctx.cfg.snapshot())} · 凭据：{api['short']}"
+        )
+        if hasattr(self, "qr_api_btn"):
+            self.qr_api_btn.setText(f"切换登录凭据（当前：{api['short']}）")
 
     def _switch(self, page: QWidget, step: int) -> None:
         self.steps.set_step(step)
@@ -186,9 +204,29 @@ class LoginDialog(MessageBoxBase):
 
     def _build_api(self) -> None:
         p = self.p_api = _Page(
-            "配置官方 API 凭据",
-            "使用你的手机号登录 my.telegram.org → API development tools，任意填应用名即可获得 api_id 与 api_hash。仅保存在本机。",
+            "选择 Telegram 登录凭据（可选）",
+            "默认内置官方开源客户端公开凭据，免申请即可直接扫码；也可以随时切换备选预设或填入个人 api_id / api_hash。",
         )
+        self.api_mode_combo = ComboBox()
+        for key, preset in API_PRESETS.items():
+            self.api_mode_combo.addItem(preset["name"], userData=key)
+        self.api_mode_combo.addItem("自定义个人 API 凭据（my.telegram.org）", userData="custom")
+        cur_mode = self.ctx.cfg.api_mode
+        idx = next(
+            (i for i in range(self.api_mode_combo.count()) if self.api_mode_combo.itemData(i) == cur_mode),
+            0,
+        )
+        self.api_mode_combo.setCurrentIndex(idx)
+        self.api_mode_combo.currentIndexChanged.connect(self._on_api_mode_changed)
+
+        self.api_mode_desc = CaptionLabel("")
+        self.api_mode_desc.setWordWrap(True)
+        self.api_mode_desc.setTextColor("#64748B", "#94A3B8")
+
+        self.custom_api_box = QWidget()
+        c_lay = QVBoxLayout(self.custom_api_box)
+        c_lay.setContentsMargins(0, 4, 0, 0)
+        c_lay.setSpacing(8)
         link = HyperlinkButton("https://my.telegram.org/apps", "在浏览器打开 my.telegram.org/apps", self)
         self.api_id = LineEdit()
         self.api_id.setPlaceholderText("api_id（纯数字，例如 12345678）")
@@ -196,12 +234,55 @@ class LoginDialog(MessageBoxBase):
         self.api_hash = LineEdit()
         self.api_hash.setPlaceholderText("api_hash（32 位字母与数字组合）")
         self.api_hash.setText(str(self.ctx.cfg.get("api_hash") or ""))
-        btn = PrimaryPushButton(FIF.ACCEPT, "保存并连接 Telegram")
+        for w in (link, self.api_id, self.api_hash):
+            c_lay.addWidget(w)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn = PrimaryPushButton(FIF.ACCEPT, "保存并立即扫码连接")
         btn.clicked.connect(self._save_api)
-        for w in (link, self.api_id, self.api_hash, btn):
-            p.lay.addWidget(w)
+        back = TransparentPushButton(FIF.QRCODE, "返回")
+        back.clicked.connect(self._back_from_api)
+        btn_row.addWidget(btn, 1)
+        btn_row.addWidget(back)
+
+        p.lay.addWidget(self.api_mode_combo)
+        p.lay.addWidget(self.api_mode_desc)
+        p.lay.addWidget(self.custom_api_box)
+        p.lay.addLayout(btn_row)
         p.finish()
         self.stack.addWidget(p)
+        self._on_api_mode_changed()
+
+    def _on_api_mode_changed(self) -> None:
+        mode = str(self.api_mode_combo.currentData() or "tdesktop")
+        is_custom = mode == "custom"
+        self.custom_api_box.setVisible(is_custom)
+        if is_custom:
+            self.api_mode_desc.setText("使用你在 my.telegram.org 申请的专属凭据，仅保存在本机，稳定性与隔离度最高。")
+        else:
+            preset = API_PRESETS.get(mode) or next(iter(API_PRESETS.values()))
+            self.api_mode_desc.setText(f"{preset['desc']}（API ID: {preset['api_id']}）")
+        self.p_api.show_error("")
+
+    def _back_from_api(self) -> None:
+        if self.svc is not None:
+            self._go_qr()
+        elif self.ctx.cfg.has_api:
+            self._connect()
+
+    def _open_api_picker(self) -> None:
+        self._cancel_pending()
+        cur_mode = self.ctx.cfg.api_mode
+        idx = next(
+            (i for i in range(self.api_mode_combo.count()) if self.api_mode_combo.itemData(i) == cur_mode),
+            0,
+        )
+        self.api_mode_combo.setCurrentIndex(idx)
+        self.api_id.setText(str(self.ctx.cfg.get("api_id") or ""))
+        self.api_hash.setText(str(self.ctx.cfg.get("api_hash") or ""))
+        self._on_api_mode_changed()
+        self._switch(self.p_api, 0)
 
     def _build_connecting(self) -> None:
         p = self.p_conn = _Page("正在握手 Telegram 数据中心…", "国内网络若未开启 TUN，建议先在「设置 → 网络代理」配置本地 Clash / v2rayN 端口。")
@@ -226,14 +307,14 @@ class LoginDialog(MessageBoxBase):
         act_row.addWidget(self.conn_proxy)
         p.lay.addLayout(act_row)
 
-        self.conn_api = TransparentPushButton(FIF.EDIT, "修改 API 凭据")
-        self.conn_api.clicked.connect(lambda: self._switch(self.p_api, 0))
+        self.conn_api = TransparentPushButton(FIF.CERTIFICATE, "切换登录凭据（内置预设 / 自定义 API）")
+        self.conn_api.clicked.connect(self._open_api_picker)
         p.lay.addWidget(self.conn_api)
         p.finish()
         self.stack.addWidget(p)
 
     def _build_qr(self) -> None:
-        p = self.p_qr = _Page("手机 Telegram 扫码登录（推荐）", "打开手机 Telegram → 设置 → 设备 → 连接桌面设备，对准下方二维码即可秒登。")
+        p = self.p_qr = _Page("手机 Telegram 扫码登录（免填 API）", "打开手机 Telegram → 设置 → 设备 → 连接桌面设备，对准下方二维码即可秒登。")
         self.qr_label = QLabel()
         self.qr_label.setFixedSize(236, 236)
         self.qr_label.setAlignment(Qt.AlignCenter)
@@ -259,6 +340,10 @@ class LoginDialog(MessageBoxBase):
         qr_actions.addWidget(self.qr_refresh_btn)
         qr_actions.addWidget(sw)
         p.lay.addLayout(qr_actions)
+
+        self.qr_api_btn = TransparentPushButton(FIF.CERTIFICATE, "切换登录凭据")
+        self.qr_api_btn.clicked.connect(self._open_api_picker)
+        p.lay.addWidget(self.qr_api_btn)
         p.finish()
         self.stack.addWidget(p)
 
@@ -284,7 +369,7 @@ class LoginDialog(MessageBoxBase):
         self.code_btn = PrimaryPushButton(FIF.ACCEPT, "验证并登录")
         self.code_btn.clicked.connect(self._submit_code)
         back = TransparentPushButton("返回修改手机号")
-        back.clicked.connect(lambda: self._switch(self.p_phone, 1))
+        back.clicked.connect(lambda: self._switch(self.p_phone, 0))
         for w in (self.code_edit, self.code_btn, back):
             p.lay.addWidget(w)
         p.finish()
@@ -307,24 +392,35 @@ class LoginDialog(MessageBoxBase):
         self.reject()
 
     def _save_api(self) -> None:
-        api_id = self.api_id.text().strip()
-        api_hash = self.api_hash.text().strip()
-        if not api_id.isdigit():
-            self.p_api.show_error("api_id 必须是纯数字。")
-            return
-        if len(api_hash) < 16:
-            self.p_api.show_error("api_hash 长度不正确，请完整复制 32 位哈希字符串。")
-            return
-        self.p_api.show_error("")
-        self.ctx.cfg.set(api_id=api_id, api_hash=api_hash)
+        mode = str(self.api_mode_combo.currentData() or "tdesktop")
+        if mode == "custom":
+            api_id = self.api_id.text().strip()
+            api_hash = self.api_hash.text().strip()
+            if not api_id.isdigit():
+                self.p_api.show_error("api_id 必须是纯数字。")
+                return
+            if len(api_hash) < 16:
+                self.p_api.show_error("api_hash 长度不正确，请完整复制 32 位哈希字符串。")
+                return
+            self.p_api.show_error("")
+            self.ctx.cfg.set(api_mode="custom", api_id=api_id, api_hash=api_hash)
+        else:
+            self.p_api.show_error("")
+            self.ctx.cfg.set(api_mode=mode)
+        self._refresh_api_labels()
         self._connect()
 
     def _connect(self) -> None:
-        self._switch(self.p_conn, 1)
+        self._cancel_pending()
+        self._switch(self.p_conn, 0)
         self.p_conn.show_error("")
         self.conn_retry.hide()
         self.conn_proxy.hide()
-        self.ctx.bridge.run(self.ctx.open_account(self.account_id), ok=self._on_connected, err=self._on_connect_err)
+        self._conn_future = self.ctx.bridge.run(
+            self.ctx.open_account(self.account_id),
+            ok=self._on_connected,
+            err=self._on_connect_err,
+        )
 
     def _on_connect_err(self, msg: str, _exc: BaseException) -> None:
         if self._closed:
@@ -345,7 +441,7 @@ class LoginDialog(MessageBoxBase):
     def _go_qr(self) -> None:
         if self._closed or self.svc is None:
             return
-        self._switch(self.p_qr, 1)
+        self._switch(self.p_qr, 0)
         self.p_qr.show_error("")
         self.qr_label.setPixmap(QPixmap())
         self.qr_label.setText("正在向 Telegram 请求安全登录令牌…")
@@ -376,7 +472,7 @@ class LoginDialog(MessageBoxBase):
         if self._closed:
             return
         if isinstance(exc, NeedPasswordError):
-            self._switch(self.p_pw, 2)
+            self._switch(self.p_pw, 1)
             self.pw_edit.setFocus()
             return
         if isinstance(exc, asyncio.CancelledError):
@@ -408,9 +504,15 @@ class LoginDialog(MessageBoxBase):
             self._qr_future.cancel()
             self._qr_future = None
 
+    def _cancel_pending(self) -> None:
+        self._cancel_qr()
+        if self._conn_future is not None:
+            self._conn_future.cancel()
+            self._conn_future = None
+
     def _go_phone(self) -> None:
         self._cancel_qr()
-        self._switch(self.p_phone, 1)
+        self._switch(self.p_phone, 0)
         self.phone_edit.setFocus()
 
     @staticmethod
@@ -427,7 +529,7 @@ class LoginDialog(MessageBoxBase):
             self.svc.send_code(self.phone),
             ok=lambda _: None if self._closed else (
                 self._busy_btn(self.phone_btn, False, "发送登录验证码"),
-                self._switch(self.p_code, 1),
+                self._switch(self.p_code, 0),
                 self.code_edit.setFocus(),
             ),
             err=lambda m, _e: None if self._closed else (
@@ -455,7 +557,7 @@ class LoginDialog(MessageBoxBase):
             return
         self._busy_btn(self.code_btn, False, "验证并登录")
         if isinstance(exc, NeedPasswordError):
-            self._switch(self.p_pw, 2)
+            self._switch(self.p_pw, 1)
             self.pw_edit.setFocus()
         else:
             self.p_code.show_error(msg)
@@ -483,20 +585,20 @@ class LoginDialog(MessageBoxBase):
 
     def done(self, r: int) -> None:  # noqa: N802
         self._closed = True
-        self._cancel_qr()
+        self._cancel_pending()
         super().done(r)
 
     def reject(self) -> None:
         self._closed = True
-        self._cancel_qr()
+        self._cancel_pending()
         super().reject()
 
     def accept(self) -> None:
         self._closed = True
-        self._cancel_qr()
+        self._cancel_pending()
         super().accept()
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self._closed = True
-        self._cancel_qr()
+        self._cancel_pending()
         super().closeEvent(e)

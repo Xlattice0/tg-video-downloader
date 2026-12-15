@@ -1,7 +1,7 @@
 #define MyAppName "TG视频下载"
 #define MyAppNameEn "TGVideoDownloader"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.0.1"
 #endif
 #define MyAppPublisher "Xlattice0"
 #define MyAppUserModelID "Xlattice0.TGVideoDownloader.v2"

@@ -174,35 +174,6 @@ class _ProxiedHTTPSConnection(http.client.HTTPSConnection):
             super().connect()
 
 
-class _ProxiedHTTPConnection(http.client.HTTPConnection):
-    """通过 python-socks 代理隧道建立 HTTP 连接的标准库适配器。"""
-
-    def __init__(self, host: str, port: int, *, proxy_cfg: dict, timeout: float) -> None:
-        super().__init__(host, port, timeout=timeout)
-        self._proxy_cfg = proxy_cfg
-
-    def connect(self) -> None:
-        kind = str(self._proxy_cfg.get("proxy_type") or "none").lower()
-        p_host = str(self._proxy_cfg.get("proxy_host") or "").strip()
-        p_port = int(self._proxy_cfg.get("proxy_port") or 0)
-        p_user = str(self._proxy_cfg.get("proxy_user") or "").strip() or None
-        p_pass = str(self._proxy_cfg.get("proxy_pass") or "") or None
-
-        if kind in ("socks5", "http") and p_host and p_port > 0:
-            ptype = ProxyType.SOCKS5 if kind == "socks5" else ProxyType.HTTP
-            proxy = Proxy.create(
-                proxy_type=ptype,
-                host=p_host,
-                port=p_port,
-                username=p_user,
-                password=p_pass,
-                rdns=True,
-            )
-            self.sock = proxy.connect(dest_host=self.host, dest_port=self.port, timeout=self.timeout)
-        else:
-            super().connect()
-
-
 def _open_https_response(
     url: str,
     cfg: dict,
@@ -210,7 +181,7 @@ def _open_https_response(
     timeout: float = 15.0,
     max_redirects: int = 6,
 ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
-    """打开 HTTP/HTTPS 响应并自动处理重定向，支持 SOCKS5/HTTP 代理。调用方需关闭 conn。"""
+    """打开 HTTPS 响应并自动处理重定向（禁止降级明文 HTTP），支持 SOCKS5/HTTP 代理。调用方需关闭 conn。"""
     cur_url = url
     ssl_ctx = ssl.create_default_context()
 
@@ -218,19 +189,16 @@ def _open_https_response(
         parsed = urlparse(cur_url)
         scheme = parsed.scheme.lower()
         host = parsed.hostname or ""
-        if not host or scheme not in ("https", "http"):
-            raise RuntimeError(f"不支持的下载地址：{cur_url}")
-        port = parsed.port or (443 if scheme == "https" else 80)
+        if not host or scheme != "https":
+            raise RuntimeError(f"不支持非 HTTPS 下载地址：{cur_url}")
+        port = parsed.port or 443
         path = parsed.path or "/"
         if parsed.query:
             path = f"{path}?{parsed.query}"
 
-        if scheme == "https":
-            conn: http.client.HTTPConnection = _ProxiedHTTPSConnection(
-                host, port, proxy_cfg=cfg, timeout=timeout, context=ssl_ctx
-            )
-        else:
-            conn = _ProxiedHTTPConnection(host, port, proxy_cfg=cfg, timeout=timeout)
+        conn: http.client.HTTPConnection = _ProxiedHTTPSConnection(
+            host, port, proxy_cfg=cfg, timeout=timeout, context=ssl_ctx
+        )
 
         try:
             conn.request("GET", path, headers=headers)
@@ -321,6 +289,22 @@ def fetch_latest_release(
     )
 
 
+def _safe_asset_name(raw_name: str) -> str:
+    """校验远端 Release 资产文件名，禁止路径分隔符、上级目录穿越与控制字符。"""
+    name = (raw_name or "").strip()
+    if (
+        not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or ":" in name
+        or any(ord(ch) < 32 for ch in name)
+        or Path(name).name != name
+    ):
+        raise RuntimeError(f"更新包文件名包含不安全路径：{raw_name}")
+    return name
+
+
 def download_release_asset(
     info: ReleaseInfo,
     dest_dir: Path,
@@ -332,9 +316,13 @@ def download_release_asset(
     if not info.asset_url or not info.asset_name:
         raise RuntimeError("该 Release 未附带可本地安装的更新包，请前往 GitHub 发布页下载。")
 
+    safe_name = _safe_asset_name(info.asset_name)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    target = dest_dir / info.asset_name
-    part = dest_dir / f"{info.asset_name}.part"
+    dest_resolved = dest_dir.resolve()
+    target = (dest_resolved / safe_name).resolve()
+    if target.parent != dest_resolved:
+        raise RuntimeError(f"更新包目标路径越界：{info.asset_name}")
+    part = dest_resolved / f"{safe_name}.part"
     part.unlink(missing_ok=True)
 
     headers = {
@@ -398,12 +386,23 @@ def safe_extract_zip(zip_path: Path, dest_dir: Path) -> Path:
     return dest_resolved
 
 
+def _bat_safe_path(value: Path | str) -> str:
+    """校验并转义批处理脚本路径参数，防止换行/引号注入及 % 变量误展开。"""
+    text = str(value)
+    if any(ch in text for ch in ('"', "\r", "\n", "\x00")):
+        raise ValueError(f"更新路径包含非法字符：{text!r}")
+    return text.replace("%", "%%")
+
+
 def build_portable_updater_script(pid: int, staging_dir: Path, target_dir: Path, exe_name: str) -> str:
     """生成便携版原地覆盖并自动重启的批处理脚本（保留 data、downloads 与 portable.dat）。"""
-    src = str(staging_dir)
-    dst = str(target_dir)
-    exe_path = str(target_dir / exe_name)
-    staging_root = str(staging_dir.parent if staging_dir.parent.name.startswith("tgdl_update_") else staging_dir)
+    safe_exe = _safe_asset_name(exe_name)
+    src = _bat_safe_path(staging_dir)
+    dst = _bat_safe_path(target_dir)
+    exe_path = _bat_safe_path(target_dir / safe_exe)
+    staging_root = _bat_safe_path(
+        staging_dir.parent if staging_dir.parent.name.startswith("tgdl_update_") else staging_dir
+    )
     return (
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"

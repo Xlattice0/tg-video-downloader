@@ -42,7 +42,7 @@ def explain(exc: BaseException) -> str:
     if isinstance(exc, te.PhoneNumberBannedError):
         return "该手机号已被 Telegram 限制登录。"
     if isinstance(exc, te.ApiIdInvalidError):
-        return "api_id / api_hash 无效，请到 my.telegram.org 核对。"
+        return "当前 API 凭据无效，可切换其他内置预设，或到 my.telegram.org 核对自定义 api_id / api_hash。"
     if isinstance(exc, (te.SessionRevokedError, te.AuthKeyUnregisteredError, te.SessionExpiredError)):
         return "登录已失效（会话被撤销或过期），请重新登录。"
     if isinstance(exc, (te.ChannelPrivateError, te.ChatAdminRequiredError)):

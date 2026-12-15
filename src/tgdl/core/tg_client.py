@@ -130,19 +130,20 @@ class TelegramService:
         self.cfg = cfg
         self.paths = paths
         self.account_id = account_id
+        api = cfg.effective_api()
         self.client = TelegramClient(
             str(paths.accounts / account_id),
-            int(cfg.get("api_id")),
-            str(cfg.get("api_hash")),
+            int(api["api_id"]),
+            str(api["api_hash"]),
             proxy=telethon_proxy(cfg.snapshot()),
             timeout=10,
             connection_retries=3,
             retry_delay=2,
             auto_reconnect=True,
             flood_sleep_threshold=20,
-            device_model=APP_NAME,
-            system_version="Windows",
-            app_version=APP_VERSION,
+            device_model=api["device_model"] or APP_NAME,
+            system_version=api["system_version"] or "Windows",
+            app_version=api["app_version"] or APP_VERSION,
             lang_code="zh",
             system_lang_code="zh-CN",
         )
@@ -320,7 +321,7 @@ class TelegramService:
                 self._thumb_writes += 1
                 if self._thumb_writes % 40 == 0:
                     max_mb = int(self.cfg.get("thumb_cache_max_mb") or 200)
-                    prune_cache_dir(self.paths.avatars, min(max_mb, 100) * 1024 * 1024)
+                    prune_cache_dir(self.paths.thumbs, max_mb * 1024 * 1024)
             except OSError:
                 pass
         return data or None

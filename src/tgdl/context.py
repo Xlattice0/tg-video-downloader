@@ -136,9 +136,14 @@ class AppContext(QObject):
         async with self._get_session_lock():
             await self._close_session_unlocked()
             svc = TelegramService(self.cfg, self.paths, account_id)
-            await svc.connect()
+            try:
+                await svc.connect()
+                authorized = await svc.is_authorized()
+            except BaseException:
+                await svc.disconnect()
+                raise
             self.service = svc
-            if await svc.is_authorized():
+            if authorized:
                 self.accounts.upsert(account_id, svc.me)
                 self.manager.service = svc
                 self.manager._kick()

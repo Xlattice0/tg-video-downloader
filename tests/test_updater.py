@@ -152,3 +152,61 @@ def test_download_release_asset_progress_and_cancel(tmp_path: Path, monkeypatch:
     with pytest.raises(RuntimeError, match="已取消"):
         updater.download_release_asset(info, tmp_path, {}, cancel_event=cancel)
     assert not (tmp_path / f"{info.asset_name}.part").exists()
+
+
+def test_updater_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1. 禁止明文 HTTP 地址与 HTTPS -> HTTP 降级重定向
+    with pytest.raises(RuntimeError, match="非 HTTPS"):
+        updater._open_https_response("http://example.com/setup.exe", {}, {})
+
+    class _DowngradeConn:
+        def __init__(self, *_a, **_kw) -> None:
+            self.closed = False
+
+        def request(self, *_a, **_kw) -> None:
+            pass
+
+        def getresponse(self):
+            class _Resp:
+                status = 302
+
+                def getheader(self, name: str, default=None):
+                    return "http://evil.example.com/setup.exe" if name.lower() == "location" else default
+
+                def read(self) -> bytes:
+                    return b""
+
+            return _Resp()
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(updater, "_ProxiedHTTPSConnection", _DowngradeConn)
+    with pytest.raises(RuntimeError, match="非 HTTPS"):
+        updater._open_https_response("https://github.com/Xlattice0/tg-video-downloader/releases/latest", {}, {})
+
+    # 2. 禁止 Release 资产文件名路径穿越
+    for bad_name in ("../evil.exe", r"..\evil.exe", "sub/evil.exe", "C:evil.exe", ".."):
+        bad_info = updater.ReleaseInfo(
+            version="2.0.2",
+            tag="v2.0.2",
+            name="Bad",
+            notes="",
+            html_url="https://github.com/Xlattice0/tg-video-downloader",
+            asset_name=bad_name,
+            asset_url="https://github.com/Xlattice0/tg-video-downloader/releases/download/v2.0.2/a.exe",
+            asset_size=10,
+            asset_kind="installer",
+            has_update=True,
+        )
+        with pytest.raises(RuntimeError, match="不安全路径"):
+            updater.download_release_asset(bad_info, tmp_path, {})
+
+    # 3. 便携版升级脚本转义 % 字符并拒绝非法引号/换行
+    pct_dir = tmp_path / "100%safe"
+    script = updater.build_portable_updater_script(1234, pct_dir / "stage", pct_dir / "app", "TGVideoDownloader.exe")
+    assert "100%%safe" in script
+    with pytest.raises(ValueError, match="非法字符"):
+        updater.build_portable_updater_script(1234, tmp_path / 'bad"dir', tmp_path / "app", "TGVideoDownloader.exe")
+    with pytest.raises(ValueError, match="非法字符"):
+        updater.build_portable_updater_script(1234, tmp_path / "bad\ndir", tmp_path / "app", "TGVideoDownloader.exe")
