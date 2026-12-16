@@ -426,6 +426,9 @@ class MainWindow(FluentWindow):
         def on_ok(info: ReleaseInfo) -> None:
             if self._really_quit or not info.has_update:
                 return
+            if info.force_update:
+                self._open_update_dialog(info)
+                return
             if info.version == str(self.ctx.cfg.get("skipped_version") or ""):
                 return
             self._show_action_infobar(

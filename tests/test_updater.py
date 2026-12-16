@@ -210,3 +210,26 @@ def test_updater_security_guards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         updater.build_portable_updater_script(1234, tmp_path / 'bad"dir', tmp_path / "app", "TGVideoDownloader.exe")
     with pytest.raises(ValueError, match="非法字符"):
         updater.build_portable_updater_script(1234, tmp_path / "bad\ndir", tmp_path / "app", "TGVideoDownloader.exe")
+
+
+def test_fetch_latest_release_detects_force_update(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    payload = json.dumps({
+        "tag_name": "v2.0.2",
+        "name": "v2.0.2 [强制更新]",
+        "body": "安全修复版本",
+        "html_url": "https://github.com/Xlattice0/tg-video-downloader/releases/tag/v2.0.2",
+        "assets": [
+            {
+                "name": "TGVideoDownloader-Setup-2.0.2.exe",
+                "browser_download_url": "https://github.com/Xlattice0/tg-video-downloader/releases/download/v2.0.2/Setup.exe",
+                "size": 12345,
+            }
+        ],
+    }).encode("utf-8")
+
+    monkeypatch.setattr(updater, "_open_https_response", lambda *_a, **_kw: (_FakeConn(), _FakeResponse(payload)))
+    info = updater.fetch_latest_release("Xlattice0/tg-video-downloader", {}, current_version="2.0.0", mode="installed")
+    assert info.has_update is True
+    assert info.force_update is True

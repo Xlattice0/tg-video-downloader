@@ -55,7 +55,12 @@ class UpdateDialog(MessageBoxBase):
             "source": "源码运行 · 下载安装包执行更新",
         }.get(mode, mode)
 
-        self.viewLayout.addWidget(SubtitleLabel(f"发现新版本 v{info.version}"))
+        title_txt = (
+            f"发现安全强制更新 v{info.version}（必须更新后继续使用）"
+            if info.force_update
+            else f"发现新版本 v{info.version}"
+        )
+        self.viewLayout.addWidget(SubtitleLabel(title_txt))
 
         ver_row = QHBoxLayout()
         ver_row.setSpacing(8)
@@ -97,9 +102,10 @@ class UpdateDialog(MessageBoxBase):
         self.viewLayout.addWidget(self.progress_lbl)
 
         extra_row = QHBoxLayout()
-        btn_skip = TransparentPushButton("跳过此版本")
-        btn_skip.clicked.connect(self._skip_version)
-        extra_row.addWidget(btn_skip)
+        self.btn_skip = TransparentPushButton("跳过此版本")
+        self.btn_skip.clicked.connect(self._skip_version)
+        self.btn_skip.setVisible(not info.force_update)
+        extra_row.addWidget(self.btn_skip)
         extra_row.addStretch(1)
         if info.html_url:
             link_btn = HyperlinkButton(info.html_url, "查看 GitHub 发布页")
@@ -108,7 +114,7 @@ class UpdateDialog(MessageBoxBase):
         self.viewLayout.addLayout(extra_row)
 
         self.yesButton.setText("立即下载并更新" if info.asset_url else "前往 GitHub 下载")
-        self.cancelButton.setText("稍后提醒")
+        self.cancelButton.setText("退出软件" if info.force_update else "稍后提醒")
         self.widget.setMinimumWidth(560)
 
         self.progressSignal.connect(self._on_progress)
@@ -134,10 +140,14 @@ class UpdateDialog(MessageBoxBase):
     def _on_cancel_clicked(self) -> None:
         self._cancel_event.set()
         self.reject()
+        if self.info.force_update and not self._downloading:
+            self.quitRequested.emit()
 
     def reject(self) -> None:  # noqa: N802
         self._cancel_event.set()
         super().reject()
+        if self.info.force_update and not self._downloading:
+            self.quitRequested.emit()
 
     def _on_primary_clicked(self) -> None:
         if not self.info.asset_url:

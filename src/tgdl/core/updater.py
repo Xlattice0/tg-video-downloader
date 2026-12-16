@@ -43,6 +43,7 @@ class ReleaseInfo:
     asset_size: int
     asset_kind: str  # "installer" / "portable" / "none"
     has_update: bool
+    force_update: bool = False
 
 
 def parse_version(raw: str) -> tuple[int, int, int, int, int]:
@@ -275,6 +276,8 @@ def fetch_latest_release(
 
     run_mode = mode or detect_install_mode()
     asset_name, asset_url, asset_size, asset_kind = select_release_asset(data.get("assets") or [], run_mode)
+    marker = f"{name}\n{notes}"
+    force_update = any(tok in marker for tok in ("[FORCE_UPDATE]", "[强制更新]", "强制更新"))
     return ReleaseInfo(
         version=version,
         tag=tag or f"v{version}",
@@ -286,6 +289,7 @@ def fetch_latest_release(
         asset_size=asset_size,
         asset_kind=asset_kind,
         has_update=is_newer(version, current_version),
+        force_update=force_update,
     )
 
 
