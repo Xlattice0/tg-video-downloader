@@ -7,13 +7,17 @@
     即使频道开启了「限制保存内容（Restrict Saving Content）」，只要当前账号有权观看，即可高速拉取无损原画文件。
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.0.1-0E7AE6?style=flat-square" alt="Version 2.0.1" />
+    <img src="https://img.shields.io/badge/Version-2.0.2-0E7AE6?style=flat-square" alt="Version 2.0.2" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square" alt="Platform Windows" />
     <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square" alt="Python 3.10+" />
     <img src="https://img.shields.io/badge/UI-PySide6%20Fluent-00B294?style=flat-square" alt="PySide6 Fluent" />
     <img src="https://img.shields.io/badge/License-MIT%20Open%20Source-10B981?style=flat-square" alt="License MIT" />
   </p>
 </div>
+
+> **紧急停用公告（请暂时停止使用本软件，等待修复版发布）**
+> 近期反馈：部分版本（含 `v2.0.1`）在登录账号时可能触发 Telegram 服务端会话风控，导致账号所有已登录设备被强制踢下线。
+> 我们已立即下架 `v2.0.1` 安装包，正在紧急修复并验证 `v2.0.2` 安全版本。在修复版正式发布前，**请所有用户暂时停止登录或使用本软件**，以免影响正常账号会话。
 
 ---
 
@@ -64,13 +68,14 @@
 
 | 分发版本 | 适用人群 | 特点说明 |
 | :--- | :--- | :--- |
-| **`TGVideoDownloader-Setup-2.0.1.exe`**（推荐） | 绝大多数 Windows 用户 | 标准中文安装向导，**支持自定义选择安装目录**、创建桌面快捷方式，云更新体验最佳 |
-| **`TGVideoDownloader-Portable-2.0.1.zip`** | 免安装 / U 盘 / 移动硬盘用户 | 解压即可双击运行，所有配置与会话保存在程序目录旁，同样支持云更新自动覆盖重启 |
+| **`TGVideoDownloader-Setup-2.0.2.exe`**（推荐） | 绝大多数 Windows 用户 | 标准中文安装向导，**支持自定义选择安装目录**、创建桌面快捷方式，云更新体验最佳 |
+| **`TGVideoDownloader-Portable-2.0.2.zip`** | 免安装 / U 盘 / 移动硬盘用户 | 解压即可双击运行，所有配置与会话保存在程序目录旁，同样支持云更新自动覆盖重启 |
 | **源码运行（`启动.bat`）** | 开发者 / 极客用户 | 方便自由修改源码、二次开发与运行自动化测试 |
 
-### 首次使用 2 步上手
-1. 若处于需要代理的网络环境，打开顶部右上角状态胶囊或进入「设置 → 网络代理与连通测速」，点击 **一键探测本机代理** 并保存。
-2. 直接点击 **扫码登录**，使用手机 Telegram（设置 → 设备 → 连接桌面设备）扫描二维码即可秒登使用（如需改用备选内置预设或个人 `my.telegram.org` 的 `api_id` / `api_hash`，可随时点击「切换登录凭据」调整）。
+### 首次使用 3 步上手
+1. 前往 [my.telegram.org](https://my.telegram.org/apps) 申请你自己的 `api_id` 与 `api_hash`（纯本地保存，不与公共客户端共用，避免风控）。
+2. 若处于需要代理的网络环境，打开顶部右上角状态胶囊或进入「设置 → 网络代理与连通测速」，点击 **一键探测本机代理** 并保存。
+3. 填入 `api_id` / `api_hash` 后，使用手机 Telegram（设置 → 设备 → 连接桌面设备）扫码秒登，即可开始浏览与下载视频。
 
 > **安全提醒**：软件数据目录 `data/`（尤其是 `accounts/*.session` 与 `config_v2.json`）包含您的 Telegram 登录态与个人配置，请妥善保管，**切勿将 `data/` 目录上传网络或分享给他人**。
 
@@ -94,11 +99,11 @@ python -m venv .venv
 ```
 
 ### 3. 本地打包 Windows 便携版与安装版
-- **构建目录版与便携压缩包**（输出至 `dist\TGVideoDownloader\` 与 `dist\TGVideoDownloader-Portable-2.0.1.zip`）：
+- **构建目录版与便携压缩包**（输出至 `dist\TGVideoDownloader\` 与 `dist\TGVideoDownloader-Portable-2.0.2.zip`）：
   ```powershell
   .\build_windows.bat
   ```
-- **构建 Windows 安装包**（自动调用 PyInstaller + Inno Setup 6，输出 `dist\TGVideoDownloader-Setup-2.0.1.exe`）：
+- **构建 Windows 安装包**（自动调用 PyInstaller + Inno Setup 6，输出 `dist\TGVideoDownloader-Setup-2.0.2.exe`）：
   ```powershell
   .\build_installer.bat
   ```

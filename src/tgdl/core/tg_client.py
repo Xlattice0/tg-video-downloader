@@ -141,9 +141,9 @@ class TelegramService:
             retry_delay=2,
             auto_reconnect=True,
             flood_sleep_threshold=20,
-            device_model=api["device_model"] or APP_NAME,
-            system_version=api["system_version"] or "Windows",
-            app_version=api["app_version"] or APP_VERSION,
+            device_model=APP_NAME,
+            system_version="Windows",
+            app_version=APP_VERSION,
             lang_code="zh",
             system_lang_code="zh-CN",
         )

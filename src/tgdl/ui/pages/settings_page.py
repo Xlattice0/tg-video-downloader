@@ -42,7 +42,7 @@ from qfluentwidgets import (
 from tgdl import APP_NAME, APP_VERSION
 from tgdl.context import AppContext
 from tgdl.core import media as M
-from tgdl.core.config import API_PRESETS, DEFAULT_TEMPLATE
+from tgdl.core.config import DEFAULT_TEMPLATE
 from tgdl.core.proxy import detect_local_proxies, proxy_label, test_connection
 from tgdl.core.storage import cache_usage_bytes, clear_cache_dirs
 from tgdl.core.updater import DEFAULT_UPDATE_REPO, ReleaseInfo, fetch_latest_release
@@ -96,70 +96,32 @@ class ApiDialog(MessageBoxBase):
     def __init__(self, ctx: AppContext, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.viewLayout.addWidget(SubtitleLabel("选择 Telegram 登录凭据"))
-        tip = BodyLabel("默认内置官方开源客户端公开凭据，免申请即可扫码登录；也可切换其他预设或改为自己的 api_id / api_hash。")
+        self.viewLayout.addWidget(SubtitleLabel("配置个人 Telegram API 凭据"))
+        tip = BodyLabel("访问 https://my.telegram.org → API development tools 申请自己的 api_id 与 api_hash（仅保存在本机）。")
         tip.setWordWrap(True)
         self.viewLayout.addWidget(tip)
-
-        self.mode_combo = ComboBox()
-        for key, preset in API_PRESETS.items():
-            self.mode_combo.addItem(preset["name"], userData=key)
-        self.mode_combo.addItem("自定义个人 API 凭据（my.telegram.org）", userData="custom")
-        cur_mode = ctx.cfg.api_mode
-        idx = next((i for i in range(self.mode_combo.count()) if self.mode_combo.itemData(i) == cur_mode), 0)
-        self.mode_combo.setCurrentIndex(idx)
-        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
-        self.viewLayout.addWidget(self.mode_combo)
-
-        self.mode_desc = CaptionLabel("")
-        self.mode_desc.setWordWrap(True)
-        self.mode_desc.setTextColor("#64748B", "#94A3B8")
-        self.viewLayout.addWidget(self.mode_desc)
-
-        self.custom_box = QWidget()
-        c_lay = QVBoxLayout(self.custom_box)
-        c_lay.setContentsMargins(0, 4, 0, 0)
-        c_lay.setSpacing(8)
         self.api_id = LineEdit()
         self.api_id.setPlaceholderText("api_id（纯数字）")
         self.api_id.setText(str(ctx.cfg.get("api_id") or ""))
         self.api_hash = LineEdit()
         self.api_hash.setPlaceholderText("api_hash（32 位字符串）")
         self.api_hash.setText(str(ctx.cfg.get("api_hash") or ""))
-        c_lay.addWidget(self.api_id)
-        c_lay.addWidget(self.api_hash)
-        self.viewLayout.addWidget(self.custom_box)
-
         self.err = CaptionLabel("")
         self.err.setTextColor("#DC2626", "#FCA5A5")
+        self.viewLayout.addWidget(self.api_id)
+        self.viewLayout.addWidget(self.api_hash)
         self.viewLayout.addWidget(self.err)
         self.yesButton.setText("保存")
         self.cancelButton.setText("取消")
-        self.widget.setMinimumWidth(460)
-        self._on_mode_changed()
-
-    def _on_mode_changed(self) -> None:
-        mode = str(self.mode_combo.currentData() or "tdesktop")
-        is_custom = mode == "custom"
-        self.custom_box.setVisible(is_custom)
-        if is_custom:
-            self.mode_desc.setText("访问 https://my.telegram.org → API development tools 申请专属 api_id 与 api_hash。")
-        else:
-            preset = API_PRESETS.get(mode) or next(iter(API_PRESETS.values()))
-            self.mode_desc.setText(f"{preset['desc']}（API ID: {preset['api_id']}）")
-        self.err.setText("")
+        self.widget.setMinimumWidth(440)
 
     def validate(self) -> bool:
-        mode = str(self.mode_combo.currentData() or "tdesktop")
-        if mode == "custom":
-            aid = self.api_id.text().strip()
-            ahash = self.api_hash.text().strip()
-            if not aid.isdigit() or len(ahash) < 16:
-                self.err.setText("请填写有效的数字 api_id 和完整的 api_hash。")
-                return False
-            self.ctx.cfg.set(api_mode="custom", api_id=aid, api_hash=ahash)
-        else:
-            self.ctx.cfg.set(api_mode=mode)
+        aid = self.api_id.text().strip()
+        ahash = self.api_hash.text().strip()
+        if not aid.isdigit() or len(ahash) < 16:
+            self.err.setText("请填写有效的数字 api_id 和完整的 api_hash。")
+            return False
+        self.ctx.cfg.set(api_id=aid, api_hash=ahash)
         return True
 
 
@@ -275,7 +237,7 @@ class SettingsPage(ScrollArea):
         btn_add.clicked.connect(self.addAccountRequested.emit)
         ctrl.addWidget(btn_add)
 
-        btn_api = PushButton(FIF.CERTIFICATE, "切换登录凭据")
+        btn_api = PushButton(FIF.CERTIFICATE, "修改 API 凭据")
         btn_api.clicked.connect(self._edit_api)
         ctrl.addWidget(btn_api)
 
@@ -289,20 +251,17 @@ class SettingsPage(ScrollArea):
 
     def _api_summary(self) -> str:
         if not self.ctx.cfg.has_api:
-            return "尚未配置自定义 api_id / api_hash"
-        api = self.ctx.cfg.effective_api()
-        if api["mode"] in API_PRESETS:
-            return f"内置凭据：{api['short']} (API {api['api_id']} · 免申请)"
-        aid = str(api["api_id"])
-        ahash = str(api["api_hash"])
+            return "尚未配置个人 api_id / api_hash"
+        aid = str(self.ctx.cfg.get("api_id") or "")
+        ahash = str(self.ctx.cfg.get("api_hash") or "")
         masked = f"{ahash[:4]}…{ahash[-4:]}" if len(ahash) >= 10 else "***"
-        return f"自定义凭据：API ID {aid} ({masked})"
+        return f"API ID {aid} ({masked})"
 
     def _edit_api(self) -> None:
         dlg = ApiDialog(self.ctx, self.window())
         if dlg.exec():
             self.refresh_accounts()
-            toast_ok(self.window(), "登录凭据已更新", self._api_summary())
+            toast_ok(self.window(), "API 凭据已更新", self._api_summary())
             if self.ctx.accounts.active:
                 self.reconnectRequested.emit()
 

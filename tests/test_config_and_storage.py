@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tgdl.core.config import API_PRESETS, Config, migrate_v1
+from tgdl.core.config import Config, migrate_v1
 from tgdl.core.paths import Paths
 from tgdl.core.storage import (
     STATUS_QUEUED,
@@ -43,8 +43,6 @@ def test_migrate_from_v1_preserves_old_files(tmp_path: Path) -> None:
     migrated = migrate_v1(paths, cfg)
     assert {"API 凭据", "代理设置", "保存目录", "登录会话"} <= set(migrated)
     assert cfg.has_api
-    assert cfg.has_custom_api
-    assert cfg.api_mode == "custom"
     assert cfg.effective_api()["api_id"] == 123456
     assert cfg.get("proxy_type") == "socks5"
     assert cfg.get("proxy_port") == 7891
@@ -140,53 +138,25 @@ def test_cache_usage_clear_and_lru_prune(tmp_path: Path) -> None:
     assert cache_usage_bytes([d]) == 0
 
 
-def test_builtin_api_presets_and_custom_override(tmp_path: Path) -> None:
+def test_custom_api_required_and_malformed_safe(tmp_path: Path) -> None:
     paths = Paths(tmp_path).ensure()
     cfg = Config(paths)
 
-    # 全新配置默认使用方案 B（Telegram Desktop 内置公开凭据），免填即可扫码登录
-    assert cfg.api_mode == "tdesktop"
-    assert cfg.has_api is True
-    assert cfg.has_custom_api is False
-    eff = cfg.effective_api()
-    assert eff["mode"] == "tdesktop"
-    assert eff["api_id"] == int(API_PRESETS["tdesktop"]["api_id"])
-    assert eff["api_hash"] == API_PRESETS["tdesktop"]["api_hash"]
-
-    # 切换备选内置预设
-    cfg.set(api_mode="tandroid")
-    assert cfg.effective_api()["api_id"] == int(API_PRESETS["tandroid"]["api_id"])
-    cfg.set(api_mode="tmacos")
-    assert cfg.effective_api()["api_id"] == int(API_PRESETS["tmacos"]["api_id"])
-
-    # 切换为自定义模式但未填凭据时，has_api 为 False
-    cfg.set(api_mode="custom", api_id="", api_hash="")
+    # 全新配置默认未配置个人 API（绝不内置公共官方 api_id，防止触发全端风控下线）
     assert cfg.has_api is False
-    assert cfg.has_custom_api is False
+    assert cfg.effective_api()["api_id"] == 0
 
     # 填入有效个人凭据后生效
-    cfg.set(api_mode="custom", api_id="987654", api_hash="0123456789abcdef0123456789abcdef")
+    cfg.set(api_id="987654", api_hash="0123456789abcdef0123456789abcdef")
     assert cfg.has_api is True
-    assert cfg.has_custom_api is True
     eff_c = cfg.effective_api()
-    assert eff_c["mode"] == "custom"
     assert eff_c["api_id"] == 987654
     assert eff_c["api_hash"] == "0123456789abcdef0123456789abcdef"
 
-    # 兼容旧版 config_v2.json（无 api_mode 字段但已填个人凭据）
-    paths2 = Paths(tmp_path / "legacy_v2").ensure()
-    paths2.config.write_text(
-        json.dumps({"api_id": "24680", "api_hash": "fedcba9876543210fedcba9876543210"}),
-        encoding="utf-8",
-    )
-    cfg2 = Config(paths2)
-    assert cfg2.api_mode == "custom"
-    assert cfg2.effective_api()["api_id"] == 24680
-
-    # 损坏的 custom api_id（非数字）不应抛 ValueError
-    cfg2.set(api_mode="custom", api_id="not_a_number", api_hash="fedcba9876543210fedcba9876543210")
-    assert cfg2.has_api is False
-    assert cfg2.effective_api()["api_id"] == 0
+    # 损坏的 api_id（非数字）不应抛 ValueError
+    cfg.set(api_id="not_a_number", api_hash="fedcba9876543210fedcba9876543210")
+    assert cfg.has_api is False
+    assert cfg.effective_api()["api_id"] == 0
 
 
 def test_thumb_cache_prunes_thumbs_dir_not_avatars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

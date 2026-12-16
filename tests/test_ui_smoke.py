@@ -213,32 +213,22 @@ def test_downloads_telemetry_settings_tokens_and_login_wizard(tmp_path: Path) ->
         assert ctx.cfg.get("name_template") == "{chat}_{msg_id}_{quality}"
         assert "2160p" in sp.tpl_preview_lbl.text()
 
-        # 登录向导：默认内置凭据直达连接/扫码，不强制先填 API，且支持切换 3 套内置预设与自定义 API
+        # 登录向导：未配置 API 时停在 1. API 凭据，且 ApiDialog 严格校验个人凭据
         dlg = LoginDialog(ctx, "acc_test", win)
         assert dlg.steps.step == 0
-        assert dlg.stack.currentWidget() is dlg.p_conn
-        assert dlg.api_mode_combo.count() == 4
-        assert hasattr(dlg, "qr_api_btn")
+        assert dlg.stack.currentWidget() is dlg.p_api
         pm = qr_pixmap("tg://login?token=demo")
         assert not pm.isNull()
         dlg.close()
 
-        # 设置页 ApiDialog：可在内置预设与自定义凭据之间自由切换
         from tgdl.ui.pages.settings_page import ApiDialog
         adlg = ApiDialog(ctx, win)
-        assert adlg.mode_combo.count() == 4
-        assert adlg.custom_box.isHidden()
-        adlg.mode_combo.setCurrentIndex(1)  # tandroid
-        assert adlg.validate() is True
-        assert ctx.cfg.api_mode == "tandroid"
-        adlg.mode_combo.setCurrentIndex(3)  # custom
-        assert not adlg.custom_box.isHidden()
         adlg.api_id.setText("bad")
         assert adlg.validate() is False
         adlg.api_id.setText("112233")
         adlg.api_hash.setText("0123456789abcdef0123456789abcdef")
         assert adlg.validate() is True
-        assert ctx.cfg.api_mode == "custom"
+        assert ctx.cfg.has_api is True
         adlg.close()
     finally:
         win._really_quit = True
